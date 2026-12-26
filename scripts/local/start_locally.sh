@@ -187,7 +187,7 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # Start frontend server in background
-npm run dev &
+npm run dev -- --host &
 FRONTEND_PID=$!
 cd ..
 
