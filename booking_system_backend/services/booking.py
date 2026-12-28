@@ -148,6 +148,38 @@ def _escape_ics_text(value: str) -> str:
     )
 
 
+def _fold_line(line: str, max_octets: int = 75) -> str:
+    """Fold a content line per RFC 5545 §3.1 (max 75 octets per line).
+
+    Continuation lines start with a space, leaving 74 octets for content.
+    Multi-byte UTF-8 sequences are never split across line boundaries.
+    """
+    encoded = line.encode("utf-8")
+    if len(encoded) <= max_octets:
+        return line
+
+    chunks: list[str] = []
+    current_chars: list[str] = []
+    current_octets = 0
+    limit = max_octets
+
+    for ch in line:
+        ch_octets = len(ch.encode("utf-8"))
+        if current_octets + ch_octets > limit:
+            chunks.append("".join(current_chars))
+            current_chars = [ch]
+            current_octets = ch_octets
+            limit = max_octets - 1
+        else:
+            current_chars.append(ch)
+            current_octets += ch_octets
+
+    if current_chars:
+        chunks.append("".join(current_chars))
+
+    return "\r\n ".join(chunks)
+
+
 def get_booking_ics(db: Session, booking_id: int) -> str | ErrorResponse:
     """Build an iCalendar (.ics) document with one VEVENT for the booking's flight."""
     booking = db.query(Booking).filter(Booking.booking_id == booking_id).first()
@@ -170,7 +202,7 @@ def get_booking_ics(db: Session, booking_id: int) -> str | ErrorResponse:
         f"Booking #{booking.booking_id}, flight #{flight.flight_id}, "
         f"{booking.seat_class} class, price paid {booking.price_paid}"
     )
-    lines = [
+    raw_lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
         "PRODID:-//Galaxium Travels//Booking//EN",
@@ -185,5 +217,6 @@ def get_booking_ics(db: Session, booking_id: int) -> str | ErrorResponse:
         "END:VEVENT",
         "END:VCALENDAR",
     ]
+    lines = [_fold_line(line) for line in raw_lines]
     return "\r\n".join(lines) + "\r\n"
 

@@ -558,8 +558,49 @@ class TestBookingIcsService:
         assert isinstance(result, ErrorResponse)
         assert result.error_code == "FLIGHT_NOT_FOUND"
 
+    def test_line_folding_long_content_with_multibyte_utf8(self, db_session):
+        # Create a booking with long text and multi-byte unicode character across boundary
+        db_session.add(User(name="Test User", email="test@example.com"))
+        db_session.add(Flight(
+            origin="Earth Orbital Station Alpha-Prime",
+            destination="Mars Colony One Utopia Planitia Sector Seven → Landing Pad 42",
+            departure_time="2099-01-01 09:00",
+            arrival_time="2099-01-01 17:00",
+            base_price=1000000000,
+            economy_seats_available=5,
+            business_seats_available=3,
+            galaxium_seats_available=1
+        ))
+        db_session.commit()
+        user_obj = db_session.query(User).first()
+        flight_obj = db_session.query(Flight).first()
+        db_session.add(Booking(
+            user_id=user_obj.user_id,
+            flight_id=flight_obj.flight_id,
+            status="booked",
+            booking_time="2099-01-01 10:00",
+            seat_class="galaxium",
+            price_paid=5000000000
+        ))
+        db_session.commit()
+        booking_obj = db_session.query(Booking).first()
 
+        result = booking.get_booking_ics(db_session, booking_obj.booking_id)
+        assert isinstance(result, str)
+        assert result.endswith("\r\n")
 
+        # Every physical line must be at most 75 octets
+        raw_lines = result[:-2].split("\r\n")  # strip trailing \r\n before splitting
+        for raw_line in raw_lines:
+            assert len(raw_line.encode("utf-8")) <= 75
+
+        # Check that continuation lines start with a single space
+        assert any(raw_line.startswith(" ") for raw_line in raw_lines)
+
+        # Unfolding restores original content and decodes as valid UTF-8
+        unfolded = result.replace("\r\n ", "")
+        assert "LOCATION:Earth Orbital Station Alpha-Prime to Mars Colony One Utopia Planitia Sector Seven → Landing Pad 42\r\n" in unfolded
+        unfolded.encode("utf-8").decode("utf-8")
 
 
 class TestFlightFiltering:
