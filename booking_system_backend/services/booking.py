@@ -127,3 +127,63 @@ def get_bookings(db: Session, user_id: int) -> list[BookingOut]:
     """Retrieve all bookings for a specific user."""
     bookings = db.query(Booking).filter(Booking.user_id == user_id).all()
     return [BookingOut.model_validate(b) for b in bookings]
+
+
+def _to_ics_utc(value: str) -> str:
+    """Convert '2099-01-01 09:00' or '2099-01-01T09:00:00Z' to '20990101T090000Z'. Naive values are treated as UTC."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _escape_ics_text(value: str) -> str:
+    """Escape a TEXT value per RFC 5545."""
+    return (
+        value.replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+    )
+
+
+def get_booking_ics(db: Session, booking_id: int) -> str | ErrorResponse:
+    """Build an iCalendar (.ics) document with one VEVENT for the booking's flight."""
+    booking = db.query(Booking).filter(Booking.booking_id == booking_id).first()
+    if not booking:
+        return ErrorResponse(
+            error="Booking not found",
+            error_code="BOOKING_NOT_FOUND",
+            details=f"Booking with ID {booking_id} not found. Please verify the booking_id."
+        )
+
+    flight = db.query(Flight).filter(Flight.flight_id == booking.flight_id).first()
+    if not flight:
+        return ErrorResponse(
+            error="Flight not found",
+            error_code="FLIGHT_NOT_FOUND",
+            details=f"Flight {booking.flight_id} for booking {booking_id} does not exist."
+        )
+
+    description = (
+        f"Booking #{booking.booking_id}, flight #{flight.flight_id}, "
+        f"{booking.seat_class} class, price paid {booking.price_paid}"
+    )
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Galaxium Travels//Booking//EN",
+        "BEGIN:VEVENT",
+        f"UID:booking-{booking.booking_id}@galaxium-travels",
+        f"DTSTAMP:{datetime.now(tz=timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+        f"SUMMARY:{_escape_ics_text(f'Flight {flight.origin} to {flight.destination}')}",
+        f"LOCATION:{_escape_ics_text(f'{flight.origin} to {flight.destination}')}",
+        f"DTSTART:{_to_ics_utc(flight.departure_time)}",
+        f"DTEND:{_to_ics_utc(flight.arrival_time)}",
+        f"DESCRIPTION:{_escape_ics_text(description)}",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+

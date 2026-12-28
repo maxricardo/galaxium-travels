@@ -366,6 +366,50 @@ class TestBookingsEndpoint:
         assert response.json() == []
 
 
+class TestExportIcsEndpoint:
+    """Test /bookings/{booking_id}/export.ics endpoint."""
+
+    def test_export_ics_success(self, client, db_session, sample_user_data):
+        user_id = client.post("/register", json=sample_user_data).json()["user_id"]
+        db_session.add(Flight(
+            origin="Earth",
+            destination="Mars",
+            departure_time="2099-01-01T09:00:00Z",
+            arrival_time="2099-01-01T17:00:00Z",
+            base_price=1000000,
+            economy_seats_available=5,
+            business_seats_available=3,
+            galaxium_seats_available=1
+        ))
+        db_session.commit()
+        flight = db_session.query(Flight).first()
+        db_session.add(Booking(
+            user_id=user_id,
+            flight_id=flight.flight_id,
+            status="booked",
+            booking_time="2099-01-01 10:00",
+            seat_class="economy",
+            price_paid=1000000
+        ))
+        db_session.commit()
+        booking_id = db_session.query(Booking).first().booking_id
+
+        response = client.get(f"/bookings/{booking_id}/export.ics")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/calendar")
+        assert "attachment" in response.headers["content-disposition"]
+        assert f"booking-{booking_id}.ics" in response.headers["content-disposition"]
+        assert "BEGIN:VCALENDAR" in response.text
+        assert "DTSTART:20990101T090000Z" in response.text
+
+    def test_export_ics_not_found(self, client):
+        response = client.get("/bookings/999/export.ics")
+
+        assert response.status_code == 404
+        assert response.json()["detail"]["error_code"] == "BOOKING_NOT_FOUND"
+
+
 class TestCancelEndpoint:
     """Test /cancel/{booking_id} endpoint."""
 

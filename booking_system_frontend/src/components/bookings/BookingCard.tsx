@@ -3,6 +3,7 @@ import type { Booking, Flight } from '../../types';
 import { Button, PlanetOrb } from '../common';
 import { AVAILABILITY_COLOR, BODY_STYLE } from '../../solar/bodyStyle';
 import { bodyIdForName } from '../../solar/flights';
+import { API_BASE_URL } from '../../services/api';
 import { calculateDuration, formatCurrency, formatDate } from '../../utils/formatters';
 import { seatClassLabel } from '../../utils/seatClasses';
 import { useUser } from '../../hooks/useUserContext';
@@ -52,6 +53,15 @@ export const BookingCard = ({ booking, flight, onCancel, isCancelling }: Booking
   const canCancel = booking.status === 'booked';
   const reference = `#${String(booking.booking_id).padStart(4, '0')}`;
   const gradientId = `route-${booking.booking_id}`;
+
+  const addToCalendar = () => {
+    const link = document.createElement('a');
+    link.href = `${API_BASE_URL}/bookings/${booking.booking_id}/export.ics`;
+    link.download = `booking-${booking.booking_id}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
     <motion.article
@@ -112,9 +122,14 @@ export const BookingCard = ({ booking, flight, onCancel, isCancelling }: Booking
         <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-4">
           <span className="text-xs text-star-white/40">Booked {formatDate(booking.booking_time, 'dd MMM yyyy, HH:mm')}</span>
           {canCancel && (
-            <Button variant="link" onClick={() => onCancel(booking.booking_id)} isLoading={isCancelling}>
-              Cancel booking
-            </Button>
+            <div className="flex items-center gap-4">
+              <Button variant="link" onClick={addToCalendar}>
+                Add to calendar
+              </Button>
+              <Button variant="link" onClick={() => onCancel(booking.booking_id)} isLoading={isCancelling}>
+                Cancel booking
+              </Button>
+            </div>
           )}
         </div>
       </div>

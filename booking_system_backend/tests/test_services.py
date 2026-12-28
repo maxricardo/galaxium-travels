@@ -482,6 +482,85 @@ class TestBookingService:
         assert result == []
 
 
+class TestBookingIcsService:
+    """Test booking.get_booking_ics."""
+
+    def _make_booking(self, db_session, departure="2099-01-01 09:00", arrival="2099-01-01 17:00"):
+        db_session.add(User(name="Test User", email="test@example.com"))
+        db_session.add(Flight(
+            origin="Earth",
+            destination="Mars",
+            departure_time=departure,
+            arrival_time=arrival,
+            base_price=1000000,
+            economy_seats_available=5,
+            business_seats_available=3,
+            galaxium_seats_available=1
+        ))
+        db_session.commit()
+        user_obj = db_session.query(User).first()
+        flight_obj = db_session.query(Flight).first()
+        db_session.add(Booking(
+            user_id=user_obj.user_id,
+            flight_id=flight_obj.flight_id,
+            status="booked",
+            booking_time="2099-01-01 10:00",
+            seat_class="economy",
+            price_paid=1000000
+        ))
+        db_session.commit()
+        return db_session.query(Booking).first()
+
+    def test_valid_ics(self, db_session):
+        booking_obj = self._make_booking(db_session)
+        result = booking.get_booking_ics(db_session, booking_obj.booking_id)
+
+        assert isinstance(result, str)
+        assert result.startswith("BEGIN:VCALENDAR\r\n")
+        assert result.endswith("END:VCALENDAR\r\n")
+        for field in ("VERSION:2.0", "PRODID:", "BEGIN:VEVENT", "UID:booking-", "DTSTAMP:",
+                      "SUMMARY:", "LOCATION:", "DESCRIPTION:", "END:VEVENT"):
+            assert field in result
+        assert "\n" not in result.replace("\r\n", "")
+        assert "DTSTART:20990101T090000Z\r\n" in result
+        assert "DTEND:20990101T170000Z\r\n" in result
+
+    def test_iso_z_timestamps_match_space_format(self, db_session):
+        booking_obj = self._make_booking(
+            db_session, departure="2099-01-01T09:00:00Z", arrival="2099-01-01T17:00:00Z"
+        )
+        result = booking.get_booking_ics(db_session, booking_obj.booking_id)
+
+        assert "DTSTART:20990101T090000Z\r\n" in result
+        assert "DTEND:20990101T170000Z\r\n" in result
+
+    def test_booking_not_found(self, db_session):
+        result = booking.get_booking_ics(db_session, 999)
+        assert isinstance(result, ErrorResponse)
+        assert result.error_code == "BOOKING_NOT_FOUND"
+
+    def test_flight_missing(self, db_session):
+        db_session.add(User(name="Test User", email="test@example.com"))
+        db_session.commit()
+        user_obj = db_session.query(User).first()
+        db_session.add(Booking(
+            user_id=user_obj.user_id,
+            flight_id=12345,
+            status="booked",
+            booking_time="2099-01-01 10:00",
+            seat_class="economy",
+            price_paid=1000000
+        ))
+        db_session.commit()
+        booking_obj = db_session.query(Booking).first()
+
+        result = booking.get_booking_ics(db_session, booking_obj.booking_id)
+        assert isinstance(result, ErrorResponse)
+        assert result.error_code == "FLIGHT_NOT_FOUND"
+
+
+
+
 
 class TestFlightFiltering:
     """Test flight filtering and sorting functionality."""
